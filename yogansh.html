@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Load Management System · Smart Load Priority System v3</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600&display=swap');
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0a0e13;color:#c8d4e0;font-family:'Space Grotesk',sans-serif;font-size:13px;height:100vh;overflow:hidden}
+:root{--g:#00ff9d;--a:#ffb930;--r:#ff4757;--b:#38bdf8;--bdr:rgba(255,255,255,0.07);--bdr2:rgba(255,255,255,0.13);--mono:'JetBrains Mono',monospace}
+.scanline{position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.025) 2px,rgba(0,0,0,0.025) 4px);pointer-events:none;z-index:999}
+.app{display:flex;flex-direction:column;height:100vh}
+.header{background:#070b10;border-bottom:1px solid var(--bdr2);padding:8px 16px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.logo-dot{width:7px;height:7px;border-radius:50%;background:var(--g);box-shadow:0 0 8px var(--g);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+.logo-text{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.12em;color:var(--g);text-transform:uppercase}
+.logo-sub{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.35);letter-spacing:.07em}
+.hright{display:flex;align-items:center;gap:12px}
+.chip{font-family:var(--mono);font-size:9px;padding:3px 7px;border-radius:2px;border:1px solid;text-transform:uppercase;letter-spacing:.1em}
+.chip-live{color:var(--g);border-color:rgba(0,255,157,.3);background:rgba(0,255,157,.06)}
+.chip-warn{color:var(--a);border-color:rgba(255,185,48,.3);background:rgba(255,185,48,.06)}
+.chip-crit{color:var(--r);border-color:rgba(255,71,87,.3);background:rgba(255,71,87,.06)}
+.clk{font-family:var(--mono);font-size:10px;color:rgba(200,212,224,.4)}
+.body{display:grid;grid-template-columns:280px 1fr 250px;gap:1px;background:var(--bdr);flex:1;min-height:0}
+.col{background:#0a0e13;display:flex;flex-direction:column;overflow:hidden}
+.ph{padding:7px 12px;background:#070b10;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.pt{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.12em;color:rgba(200,212,224,.45);text-transform:uppercase}
+.pb{font-family:var(--mono);font-size:9px;padding:2px 6px;border-radius:2px}
+
+/* FIX APPLIED HERE */
+.loads-scroll{
+    flex:1;
+    overflow-y:auto;
+    padding:6px;
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+    min-height:0;
+}
+
+.loads-scroll::-webkit-scrollbar{width:4px}
+.loads-scroll::-webkit-scrollbar-thumb{background:var(--bdr2);border-radius:2px}
+.lcard{border:1px solid var(--bdr);border-radius:4px;padding:9px 10px 9px 14px;position:relative;overflow:hidden;transition:all .15s;display:flex;flex-direction:column;gap:5px;flex-shrink:0}
+.lcard::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px}
+.lcard.p1::before{background:var(--r)}
+.lcard.p2::before{background:var(--a)}
+.lcard.p3::before{background:var(--g)}
+.lcard.on{background:rgba(255,255,255,.03);border-color:var(--bdr2)}
+.lcard.off{opacity:.4}
+.lcard:hover{background:rgba(255,255,255,.05)}
+.lrow{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.lname{font-size:12px;font-weight:500;color:#e8f0f8;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lwatt{font-family:var(--mono);font-size:10px;color:rgba(200,212,224,.55)}
+.lbar-bg{height:2px;background:rgba(255,255,255,.07);border-radius:1px}
+.lbar{height:2px;border-radius:1px;transition:width .4s}
+.p1 .lbar{background:var(--r)}.p2 .lbar{background:var(--a)}.p3 .lbar{background:var(--g)}
+.lmeta{display:flex;justify-content:space-between;align-items:center}
+.lpri{font-family:var(--mono);font-size:9px;text-transform:uppercase;letter-spacing:.08em}
+.p1 .lpri{color:var(--r)}.p2 .lpri{color:var(--a)}.p3 .lpri{color:var(--g)}
+.lstat{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.35)}
+.lactions{display:flex;gap:4px;align-items:center}
+.tbtn{width:26px;height:13px;border-radius:6px;border:1px solid;cursor:pointer;position:relative;transition:background .2s;background:transparent;padding:0;flex-shrink:0}
+.tbtn.on{background:rgba(0,255,157,.18);border-color:var(--g)}
+.tbtn.off{background:rgba(255,71,87,.08);border-color:rgba(255,71,87,.4)}
+.tknob{position:absolute;top:2px;width:7px;height:7px;border-radius:50%;transition:all .2s}
+.tbtn.on .tknob{left:15px;background:var(--g)}
+.tbtn.off .tknob{left:2px;background:rgba(200,212,224,.3)}
+.delbtn{width:18px;height:18px;border-radius:2px;border:1px solid rgba(255,71,87,.25);background:rgba(255,71,87,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;color:rgba(255,71,87,.6);font-size:10px;transition:all .15s;flex-shrink:0}
+.delbtn:hover{background:rgba(255,71,87,.2);color:var(--r);border-color:rgba(255,71,87,.5)}
+.add-panel{padding:8px;border-top:1px solid var(--bdr);flex-shrink:0;background:#070b10}
+.add-title{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.4);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px}
+.add-row{display:flex;gap:4px;margin-bottom:4px}
+.add-input{flex:1;background:rgba(255,255,255,.04);border:1px solid var(--bdr2);border-radius:3px;padding:5px 8px;font-family:'Space Grotesk',sans-serif;font-size:11px;color:#e8f0f8;outline:none;transition:border-color .15s}
+.add-input:focus{border-color:rgba(0,255,157,.4)}
+.add-input::placeholder{color:rgba(200,212,224,.25)}
+.add-select{background:rgba(255,255,255,.04);border:1px solid var(--bdr2);border-radius:3px;padding:5px 6px;font-family:var(--mono);font-size:10px;color:#c8d4e0;outline:none;cursor:pointer}
+.add-select option{background:#0f1520;color:#c8d4e0}
+.add-btn{background:rgba(0,255,157,.1);border:1px solid rgba(0,255,157,.3);border-radius:3px;color:var(--g);font-family:var(--mono);font-size:10px;font-weight:700;padding:5px 10px;cursor:pointer;white-space:nowrap;transition:all .15s}
+.add-btn:hover{background:rgba(0,255,157,.2)}
+.center-col{display:flex;flex-direction:column}
+.canvas-area{flex:1;position:relative;overflow:hidden;background:#080c11;min-height:0}
+canvas{position:absolute;top:0;left:0}
+.cstrip{background:#070b10;border-top:1px solid var(--bdr);padding:8px 14px;display:flex;align-items:center;gap:12px;flex-shrink:0}
+.cg{display:flex;flex-direction:column;gap:3px;flex:1}
+.cl{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.4);text-transform:uppercase;letter-spacing:.09em}
+.cr{display:flex;align-items:center;gap:6px}
+.slider{flex:1;-webkit-appearance:none;height:3px;border-radius:1px;outline:none;cursor:pointer}
+.slider.sg{background:linear-gradient(to right,var(--g) var(--p,33%),rgba(255,255,255,.1) var(--p,33%))}
+.slider.sa{background:linear-gradient(to right,var(--a) var(--p,44%),rgba(255,255,255,.1) var(--p,44%))}
+.slider::-webkit-slider-thumb{-webkit-appearance:none;width:11px;height:11px;border-radius:50%;background:#e8f0f8;cursor:pointer;border:2px solid #0a0e13}
+.cv{font-family:var(--mono);font-size:10px;color:#c8d4e0;min-width:38px;text-align:right}
+.rbtn{font-family:var(--mono);font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;padding:7px 12px;border-radius:3px;cursor:pointer;border:none;white-space:nowrap;transition:all .15s}
+.rbtn-g{background:var(--g);color:#0a0e13}
+.rbtn-g:hover{background:#00e68a}
+.rbtn-g:active{transform:scale(.97)}
+.rbtn-g:disabled{opacity:.5;cursor:not-allowed}
+.rbtn-s{background:transparent;color:rgba(200,212,224,.6);border:1px solid var(--bdr2)}
+.rbtn-s:hover{background:rgba(255,255,255,.05);color:#c8d4e0}
+.sim-row{display:flex;gap:4px;padding:6px 14px;border-top:1px solid var(--bdr);flex-shrink:0;background:#070b10;flex-wrap:wrap}
+.sbtn{font-family:var(--mono);font-size:9px;padding:4px 8px;border-radius:2px;cursor:pointer;border:1px solid var(--bdr2);background:transparent;color:rgba(200,212,224,.6);transition:all .15s;text-transform:uppercase;letter-spacing:.07em}
+.sbtn:hover{background:rgba(255,255,255,.07);color:#c8d4e0}
+.sbtn.active-sim{background:rgba(255,185,48,.12);color:var(--a);border-color:rgba(255,185,48,.4)}
+.metrics-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--bdr);flex-shrink:0}
+.mc{background:#0a0e13;padding:9px 11px}
+.mv{font-family:var(--mono);font-size:17px;font-weight:700;line-height:1}
+.mv.g{color:var(--g)}.mv.a{color:var(--a)}.mv.r{color:var(--r)}.mv.b{color:var(--b)}
+.ml{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.4);margin-top:3px;text-transform:uppercase;letter-spacing:.07em}
+.thevenin{padding:8px 12px;border-bottom:1px solid var(--bdr);flex-shrink:0}
+.th-title{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.4);text-transform:uppercase;letter-spacing:.1em;margin-bottom:5px}
+.th-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.th-val{font-family:var(--mono);font-size:11px}
+.th-lbl{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.3)}
+.ai-log{flex:1;overflow-y:auto}
+.ai-log::-webkit-scrollbar{width:3px}
+.ai-log::-webkit-scrollbar-thumb{background:var(--bdr2)}
+.log-entry{padding:8px 12px;border-bottom:1px solid var(--bdr);animation:slideIn .25s ease}
+@keyframes slideIn{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:translateX(0)}}
+.lt{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.25);margin-bottom:2px}
+.la{font-size:11px;color:#c8d4e0;line-height:1.45}
+.la .g{color:var(--g);font-weight:500}.la .r{color:var(--r);font-weight:500}.la .a{color:var(--a);font-weight:500}.la .b{color:var(--b);font-weight:500}
+.lr{font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.35);margin-top:3px;font-style:italic}
+.think{display:none;align-items:center;gap:5px}
+.tdot{width:4px;height:4px;border-radius:50%;background:var(--b);animation:blink 1.2s ease-in-out infinite}
+.tdot:nth-child(2){animation-delay:.2s}.tdot:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
+.tlbl{font-family:var(--mono);font-size:9px;color:var(--b);text-transform:uppercase;letter-spacing:.1em}
+@keyframes overflash{0%,100%{background:#0a0e13}50%{background:rgba(255,71,87,.04)}}
+.overload-flash{animation:overflash .6s ease-in-out infinite}
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+<div class="app">
+  <div class="header">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div class="logo-dot"></div>
+      <div>
+        <div class="logo-text">Load Management System</div>
+        <div class="logo-sub">Smart Load Priority System · v3.0</div>
+      </div>
+    </div>
+    <div class="hright">
+      <span class="chip chip-live" id="status-chip">● Live</span>
+      <span class="clk" id="clock">00:00:00</span>
+    </div>
+  </div>
+  <div class="body">
+    <div class="col">
+      <div class="ph">
+        <span class="pt">Connected Loads</span>
+        <span class="pb" id="act-count" style="color:var(--b);background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.2)">0 active</span>
+      </div>
+      <div class="loads-scroll" id="loads-list"></div>
+      <div class="add-panel">
+        <div class="add-title">Add Load</div>
+        <div class="add-row">
+          <input class="add-input" id="quick-name" placeholder="Load name..." maxlength="22">
+          <input class="add-input" id="quick-watts" type="number" placeholder="Watts" min="50" max="5000" style="width:70px;flex:none">
+        </div>
+        <div class="add-row">
+          <select class="add-select" id="quick-pri">
+            <option value="3">P3 · Deferrable</option>
+            <option value="2">P2 · Essential</option>
+            <option value="1">P1 · Critical</option>
+          </select>
+          <select class="add-select" id="quick-icon" style="flex:1">
+            <option value="▣">Appliance</option>
+            <option value="◉">Medical</option>
+            <option value="◫">HVAC</option>
+            <option value="▦">Computing</option>
+            <option value="◻">Lighting</option>
+            <option value="⬡">EV</option>
+            <option value="△">Heating</option>
+            <option value="◈">Industrial</option>
+          </select>
+          <button class="add-btn" onclick="quickAdd()">+ Add</button>
+        </div>
+      </div>
+    </div>
+    <div class="col center-col">
+      <div class="ph">
+        <span class="pt">Power Demand · Real-time</span>
+        <span class="pb" id="kw-badge" style="color:var(--g);background:rgba(0,255,157,.08);border:1px solid rgba(0,255,157,.2)">0.0 kW</span>
+      </div>
+      <div class="canvas-area" id="canvas-area">
+        <canvas id="wc"></canvas>
+        <div style="position:absolute;left:10px;top:8px;font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.25)">POWER (W)</div>
+        <div style="position:absolute;right:10px;bottom:8px;font-family:var(--mono);font-size:9px;color:rgba(200,212,224,.2)">← 60s →</div>
+      </div>
+      
+      <div class="cstrip">
+        <div class="cg">
+          <div class="cl">Grid Capacity</div>
+          <div class="cr">
+            <input type="range" class="slider sg" id="cap-sl" min="1000" max="10000" value="4000" step="100">
+            <span class="cv" id="cap-val">4.0 kW</span>
+          </div>
+        </div>
+        <div class="cg">
+          <div class="cl">Agression</div>
+          <div class="cr">
+            <input type="range" class="slider sa" id="agg-sl" min="1" max="10" value="5">
+            <span class="cv" id="agg-val">5/10</span>
+          </div>
+        </div>
+        <button class="rbtn rbtn-g" id="run-btn" onclick="runSystem()">Run</button>
+        <button class="rbtn rbtn-s" onclick="resetAll()">Reset</button>
+      </div>
+    </div>
+    <div class="col">
+      <div class="ph">
+        <span class="pt">Control Panel</span>
+        <div class="think" id="think">
+          <div class="tdot"></div><div class="tdot"></div><div class="tdot"></div>
+          <span class="tlbl">Processing</span>
+        </div>
+      </div>
+      <div class="metrics-grid">
+        <div class="mc"><div class="mv g" id="m-load">0%</div><div class="ml">Grid Load</div></div>
+        <div class="mc"><div class="mv b" id="m-active">0</div><div class="ml">Active</div></div>
+        <div class="mc"><div class="mv a" id="m-shed">0</div><div class="ml">Shed</div></div>
+        <div class="mc"><div class="mv g" id="m-eff">100%</div><div class="ml">Efficiency</div></div>
+      </div>
+      <div class="thevenin">
+        <div class="th-title">Thevenin Equivalent Circuit</div>
+        <div class="th-grid">
+          <div><div class="th-val g" id="vth">230.0V</div><div class="th-lbl">V_th (source)</div></div>
+          <div><div class="th-val b" id="rth">2.4Ω</div><div class="th-lbl">R_th (internal)</div></div>
+          <div><div class="th-val a" id="vload">229.1V</div><div class="th-lbl">V_load (terminal)</div></div>
+          <div><div class="th-val" style="color:rgba(200,212,224,.7)" id="iload">8.2A</div><div class="th-lbl">I_total</div></div>
+        </div>
+      </div>
+      <div class="ph" style="flex-shrink:0"><span class="pt">Decision Log</span></div>
+      <div class="ai-log" id="ai-log"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let LOADS=[
+  {id:'l1',name:'ICU Life Support',watts:2200,priority:1,active:true,icon:'◉'},
+  {id:'l2',name:'Emergency Lighting',watts:400,priority:1,active:true,icon:'◈'},
+  {id:'l3',name:'Security System',watts:300,priority:1,active:true,icon:'◉'},
+  {id:'l4',name:'HVAC Core',watts:1500,priority:2,active:true,icon:'◫'},
+  {id:'l5',name:'Server Room',watts:800,priority:2,active:true,icon:'▦'},
+  {id:'l6',name:'Office Lighting',watts:600,priority:2,active:true,icon:'◻'},
+  {id:'l7',name:'EV Charging',watts:1800,priority:3,active:true,icon:'⬡'},
+  {id:'l8',name:'Water Heater',watts:3000,priority:3,active:false,icon:'△'},
+  {id:'l9',name:'Vending Machines',watts:500,priority:3,active:true,icon:'▣'},
+];
+const pLabel={1:'P1 · Critical',2:'P2 · Essential',3:'P3 · Deferrable'};
+const SIM_DEFAULTS={l1:true,l2:true,l3:true,l4:true,l5:true,l6:true,l7:true,l8:false,l9:true};
+let capacity=4000,aggression=5,aiRunning=false,waveHistory=[],idCounter=100;
+
+setInterval(()=>{
+  const n=new Date();
+  document.getElementById('clock').textContent=
+    String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')+':'+String(n.getSeconds()).padStart(2,'0');
+},1000);
+
+function totalW(){return LOADS.filter(l=>l.active).reduce((s,l)=>s+l.watts,0)}
+
+function renderLoads(){
+  const list=document.getElementById('loads-list');
+  const maxW=Math.max(...LOADS.map(l=>l.watts),1);
+  list.innerHTML='';
+  LOADS.forEach(l=>{
+    const pct=Math.round((l.watts/maxW)*100);
+    const d=document.createElement('div');
+    d.className=`lcard p${l.priority} ${l.active?'on':'off'}`;
+    d.innerHTML=`
+      <div class="lrow">
+        <span class="lname">${l.icon} ${l.name}</span>
+        <span class="lwatt">${(l.watts/1000).toFixed(1)}kW</span>
+      </div>
+      <div class="lbar-bg"><div class="lbar" style="width:${pct}%"></div></div>
+      <div class="lmeta">
+        <span class="lpri">${pLabel[l.priority]}</span>
+        <div class="lactions">
+          <span class="lstat">${l.active?'ONLINE':'SHED'}</span>
+          <button class="tbtn ${l.active?'on':'off'}" onclick="toggleLoad('${l.id}')"><span class="tknob"></span></button>
+          <button class="delbtn" onclick="deleteLoad('${l.id}')">✕</button>
+        </div>
+      </div>`;
+    list.appendChild(d);
+  });
+  document.getElementById('act-count').textContent=`${LOADS.filter(l=>l.active).length} active`;
+  updateMetrics();
+}
+
+function toggleLoad(id){
+  const l=LOADS.find(x=>x.id===id);
+  if(l){l.active=!l.active;renderLoads();log(`${l.active?'<span class="g">↑ Online':'<span class="r">↓ Shed'}: ${l.name}</span>`,`Manual override · ${(l.watts/1000).toFixed(1)}kW`)}
+}
+
+function deleteLoad(id){
+  const l=LOADS.find(x=>x.id===id);
+  if(!l)return;
+  LOADS=LOADS.filter(x=>x.id!==id);
+  renderLoads();
+  log(`<span class="r">✕ Removed: ${l.name}</span>`,`${(l.watts/1000).toFixed(1)}kW removed from grid`);
+}
+
+function quickAdd(){
+  const name=document.getElementById('quick-name').value.trim();
+  const watts=parseInt(document.getElementById('quick-watts').value);
+  const pri=parseInt(document.getElementById('quick-pri').value);
+  const icon=document.getElementById('quick-icon').value;
+  if(!name||!watts||watts<50||watts>5000){
+    document.getElementById('quick-name').style.borderColor='rgba(255,71,87,.6)';
+    setTimeout(()=>document.getElementById('quick-name').style.borderColor='',1000);
+    return;
+  }
+  LOADS.push({id:'u'+(idCounter++),name,watts,priority:pri,active:true,icon});
+  document.getElementById('quick-name').value='';
+  document.getElementById('quick-watts').value='';
+  renderLoads();
+  log(`<span class="g">+ Added: ${icon} ${name}</span>`,`${(watts/1000).toFixed(1)}kW · ${pLabel[pri]}`);
+  
+  // FIX: Scroll to bottom after adding
+  const list = document.getElementById('loads-list');
+  list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+}
+
+function updateMetrics(){
+  const total=totalW(),cap=capacity;
+  const pct=Math.min(999,Math.round((total/cap)*100));
+  const active=LOADS.filter(l=>l.active).length;
+  const shed=LOADS.filter(l=>!l.active).length;
+  const eff=Math.max(0,Math.round((1-Math.max(0,total-cap)/cap)*100));
+  const ml=document.getElementById('m-load');
+  ml.textContent=pct+'%';
+  ml.className='mv '+(pct>=100?'r':pct>=75?'a':'g');
+  document.getElementById('m-active').textContent=active;
+  document.getElementById('m-shed').textContent=shed;
+  document.getElementById('m-eff').textContent=eff+'%';
+  const Vth=230,Rth=2.4,I=total/Vth;
+  document.getElementById('vth').textContent=Vth.toFixed(1)+'V';
+  document.getElementById('rth').textContent=Rth.toFixed(1)+'Ω';
+  document.getElementById('vload').textContent=Math.max(0,Vth-Rth*I).toFixed(1)+'V';
+  document.getElementById('iload').textContent=I.toFixed(1)+'A';
+  document.getElementById('kw-badge').textContent=(total/1000).toFixed(1)+' kW';
+  const chip=document.getElementById('status-chip');
+  if(total>cap){chip.className='chip chip-crit';chip.textContent='● Overload'}
+  else if(total>cap*.8){chip.className='chip chip-warn';chip.textContent='● Warning'}
+  else{chip.className='chip chip-live';chip.textContent='● Live'}
+  document.body.classList.toggle('overload-flash',total>cap);
+}
+
+let wc,wx,cW,cH;
+function setupCanvas(){
+  const area=document.getElementById('canvas-area');
+  wc=document.getElementById('wc');wx=wc.getContext('2d');
+  const r=area.getBoundingClientRect();cW=r.width;cH=r.height;
+  wc.width=cW;wc.height=cH;
+}
+function drawWave(){
+  if(!wx)return;
+  wx.clearRect(0,0,cW,cH);
+  wx.strokeStyle='rgba(255,255,255,.04)';wx.lineWidth=.5;
+  for(let x=0;x<cW;x+=cW/10){wx.beginPath();wx.moveTo(x,0);wx.lineTo(x,cH);wx.stroke()}
+  for(let y=0;y<cH;y+=cH/5){wx.beginPath();wx.moveTo(0,y);wx.lineTo(cW,y);wx.stroke()}
+  const total=totalW(),maxAxis=Math.max(total*1.4,capacity*1.2,1000);
+  const capY=cH-(capacity/maxAxis)*(cH*.85)-15;
+  wx.setLineDash([4,4]);wx.strokeStyle='rgba(255,71,87,.45)';wx.lineWidth=1;
+  wx.beginPath();wx.moveTo(0,capY);wx.lineTo(cW,capY);wx.stroke();
+  wx.setLineDash([]);
+  wx.fillStyle='rgba(255,71,87,.55)';wx.font='9px JetBrains Mono,monospace';
+  wx.fillText(`CAP ${(capacity/1000).toFixed(1)}kW`,cW-82,capY-4);
+  if(waveHistory.length<2)return;
+  const over=total>capacity,pts=waveHistory.slice(-120),step=cW/(pts.length-1||1);
+  const g=wx.createLinearGradient(0,0,0,cH);
+  if(over){g.addColorStop(0,'rgba(255,71,87,.3)');g.addColorStop(1,'rgba(255,71,87,.01)')}
+  else{g.addColorStop(0,'rgba(0,255,157,.18)');g.addColorStop(1,'rgba(0,255,157,.01)')}
+  wx.beginPath();
+  pts.forEach((v,i)=>{const x=i*step,y=cH-(v/maxAxis)*(cH*.85)-15;i===0?wx.moveTo(x,y):wx.lineTo(x,y)});
+  wx.lineTo((pts.length-1)*step,cH);wx.lineTo(0,cH);wx.closePath();
+  wx.fillStyle=g;wx.fill();
+  wx.beginPath();
+  pts.forEach((v,i)=>{const x=i*step,y=cH-(v/maxAxis)*(cH*.85)-15;i===0?wx.moveTo(x,y):wx.lineTo(x,y)});
+  wx.strokeStyle=over?'#ff4757':'#00ff9d';wx.lineWidth=1.5;wx.stroke();
+  const lv=pts[pts.length-1],lx=(pts.length-1)*step,ly=cH-(lv/maxAxis)*(cH*.85)-15;
+  wx.beginPath();wx.arc(lx,ly,4,0,Math.PI*2);wx.fillStyle=over?'#ff4757':'#00ff9d';wx.fill();
+  wx.fillStyle=over?'rgba(255,71,87,.7)':'rgba(0,255,157,.7)';
+  wx.font='9px JetBrains Mono,monospace';
+  wx.fillText(`${(total/1000).toFixed(1)}kW`,lx+8,ly+3);
+}
+function waveLoop(){
+  waveHistory.push(Math.max(0,totalW()+(Math.random()-.5)*100));
+  if(waveHistory.length>200)waveHistory.shift();
+  drawWave();requestAnimationFrame(waveLoop);
+}
+
+function simEvent(type){
+  document.querySelectorAll('.sbtn').forEach(b=>b.classList.remove('active-sim'));
+  if(type==='clear'){resetAll();return}
+  const labels={peak:'Peak Hour',outage:'Partial Outage',storm:'Storm Mode',night:'Night Mode'};
+  document.querySelectorAll('.sbtn').forEach(b=>{if(b.textContent===labels[type])b.classList.add('active-sim')});
+  const setCap=(v)=>{
+    capacity=v;
+    document.getElementById('cap-sl').value=v;
+    document.getElementById('cap-val').textContent=(v/1000).toFixed(1)+' kW';
+    document.getElementById('cap-sl').style.setProperty('--p',((v-1000)/9000*100)+'%');
+  };
+  if(type==='peak'){
+    LOADS.filter(l=>l.id in SIM_DEFAULTS).forEach(l=>l.active=true);
+    setCap(3500);renderLoads();
+    log('<span class="a">⚡ Sim: Peak Hour</span>','Capacity 3.5kW — high demand period');
+  }else if(type==='outage'){
+    LOADS.filter(l=>l.priority===3).forEach(l=>l.active=false);
+    setCap(2500);renderLoads();
+    log('<span class="r">⚠ Sim: Partial Outage</span>','Grid at 2.5kW — P3 loads pre-shed');
+  }else if(type==='storm'){
+    LOADS.forEach(l=>{if(l.priority===3)l.active=false;if(l.priority===2&&l.id!=='l4')l.active=false});
+    setCap(2000);renderLoads();
+    log('<span class="r">⛈ Sim: Storm Mode</span>','Emergency protocol — critical + HVAC only');
+  }else if(type==='night'){
+    LOADS.forEach(l=>{l.active=l.priority===1||(l.id==='l5')});
+    setCap(6000);renderLoads();
+    log('<span class="b">🌙 Sim: Night Mode</span>','Off-peak — minimal load profile');
+  }
+  updateMetrics();
+}
+
+function log(action,reason){
+  const l=document.getElementById('ai-log');
+  const n=new Date();
+  const ts=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')+':'+String(n.getSeconds()).padStart(2,'0');
+  const e=document.createElement('div');
+  e.className='log-entry';
+  e.innerHTML=`<div class="lt">${ts}</div><div class="la">${action}</div>${reason?`<div class="lr">${reason}</div>`:''}`;
+  l.insertBefore(e,l.firstChild);
+  while(l.children.length>25)l.removeChild(l.lastChild);
+}
+
+async function runSystem(){
+  if(aiRunning)return;
+  aiRunning=true;
+  const btn=document.getElementById('run-btn');
+  btn.textContent='Running…';btn.disabled=true;
+  document.getElementById('think').style.display='flex';
+  const total=totalW(),cap=capacity,agg=aggression;
+  log(`<span class="b">⟳ System check started</span>`,`Grid: ${(total/1000).toFixed(1)}kW / ${(cap/1000).toFixed(1)}kW · Aggression ${agg}/10`);
+  await wait(500);
+  const pct=total/cap;
+  if(pct<=.75){
+    log('<span class="g">✓ Grid stable</span>',`${Math.round(pct*100)}% load — no action needed`);
+    await wait(300);
+    log('Thevenin check passed',`V_load=${Math.max(0,230-2.4*(total/230)).toFixed(1)}V — within ±2% nominal`);
+  }else if(pct<=1){
+    log('<span class="a">⚠ Load elevated</span>',`${Math.round(pct*100)}% capacity — monitoring`);
+    await wait(400);
+    if(agg>=6){
+      const p3on=LOADS.filter(l=>l.active&&l.priority===3);
+      if(p3on.length){
+        const t=p3on[0];t.active=false;
+        log(`<span class="a">Preemptive shed: ${t.name}</span>`,`–${(t.watts/1000).toFixed(1)}kW · Aggression ${agg}/10`);
+        renderLoads();await wait(300);
+      }
+    }
+    log('Voltage OK',`V_load=${Math.max(0,230-2.4*(totalW()/230)).toFixed(1)}V`);
+  }else{
+    const excess=total-cap;
+    log(`<span class="r">✗ Overload +${(excess/1000).toFixed(1)}kW</span>`,'Immediate shedding required');
+    await wait(450);
+    let rem=excess;
+    for(const l of LOADS.filter(l=>l.active&&l.priority===3)){
+      if(rem<=0)break;
+      l.active=false;rem-=l.watts;
+      log(`<span class="r">↓ Shed P3: ${l.name}</span>`,`–${(l.watts/1000).toFixed(1)}kW`);
+      renderLoads();await wait(300);
+    }
+    if(rem>0&&agg>=7){
+      for(const l of LOADS.filter(l=>l.active&&l.priority===2)){
+        if(rem<=0)break;
+        l.active=false;rem-=l.watts;
+        log(`<span class="a">↓ Shed P2: ${l.name}</span>`,`High aggression (${agg}/10)`);
+        renderLoads();await wait(300);
+      }
+    }
+    const newTotal=totalW();
+    if(newTotal<=cap)log('<span class="g">✓ Grid stabilised</span>',`Now at ${(newTotal/1000).toFixed(1)}kW · Critical loads protected`);
+    else log('<span class="r">⚠ Cannot fully stabilise</span>','Increase capacity or aggression');
+  }
+  await wait(350);
+  document.getElementById('think').style.display='none';
+  btn.textContent='Run';btn.disabled=false;aiRunning=false;
+}
+
+function resetAll(){
+  LOADS=LOADS.filter(l=>!l.id.startsWith('u'));
+  LOADS.forEach(l=>l.active=SIM_DEFAULTS[l.id]??true);
+  capacity=4000;
+  document.getElementById('cap-sl').value=4000;
+  document.getElementById('cap-val').textContent='4.0 kW';
+  document.getElementById('cap-sl').style.setProperty('--p','33%');
+  document.querySelectorAll('.sbtn').forEach(b=>b.classList.remove('active-sim'));
+  renderLoads();log('<span class="b">↺ System reset</span>','Default state restored');
+}
+
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+
+document.getElementById('cap-sl').addEventListener('input',function(){
+  capacity=parseInt(this.value);
+  const p=((capacity-1000)/9000*100).toFixed(0);
+  this.style.setProperty('--p',p+'%');
+  document.getElementById('cap-val').textContent=(capacity/1000).toFixed(1)+' kW';
+  updateMetrics();
+});
+document.getElementById('agg-sl').addEventListener('input',function(){
+  aggression=parseInt(this.value);
+  const p=((aggression-1)/9*100).toFixed(0);
+  this.style.setProperty('--p',p+'%');
+  document.getElementById('agg-val').textContent=aggression+'/10';
+});
+document.getElementById('quick-watts').addEventListener('keydown',e=>{if(e.key==='Enter')quickAdd()});
+document.getElementById('quick-name').addEventListener('keydown',e=>{if(e.key==='Enter')quickAdd()});
+
+window.addEventListener('load',()=>{
+  setupCanvas();renderLoads();updateMetrics();
+  const seed=totalW();
+  for(let i=0;i<80;i++)waveHistory.push(seed+(Math.random()-.5)*200);
+  waveLoop();
+  log('<span class="g">✓ System online</span>','Load Management System v3.0 · All sensors active');
+  setTimeout(()=>log('Thevenin model ready','V_th=230V · R_th=2.4Ω · Baseline calibrated'),800);
+});
+window.addEventListener('resize',()=>{setupCanvas();drawWave()});
+</script>
+</body>
+</html>
